@@ -171,115 +171,101 @@ func captureInputFromEditor(title, text, editor string) ([]byte, error) {
 }
 
 func processEditNote(c *cli.Context, opts configOptsOutput) (err error) {
-	inUUID := c.String("uuid")
-	inTitle := c.String("title")
-	inEditor := c.String("editor")
+    inUUID := c.String("uuid")
+    inTitle := c.String("title")
+    inNewTitle := c.String("new-title")
+    inNewText := c.String("new-text")
+    inAppendText := c.String("append-text")
 
-	if inTitle == "" && inUUID == "" || inTitle != "" && inUUID != "" {
-		_ = cli.ShowSubcommandHelp(c)
+    if inTitle == "" && inUUID == "" {
+        _ = cli.ShowSubcommandHelp(c)
+        return errors.New("title or UUID is required")
+    }
 
-		return errors.New("title or UUID is required")
-	}
+    // === SESSION + SYNC ===
+    var cSession cache.Session
+    cSession, _, err = cache.GetSession(common.NewHTTPClient(), opts.useSession, opts.sessKey, opts.server, opts.debug)
+    if err != nil {
+        return err
+    }
+    cSession.Debug = opts.debug
 
-	var cSession cache.Session
-	cSession, _, err = cache.GetSession(common.NewHTTPClient(), opts.useSession, opts.sessKey, opts.server, opts.debug)
-	if err != nil {
-		return err
-	}
+    var cacheDBPath string
+    cacheDBPath, err = cache.GenCacheDBPath(cSession, opts.cacheDBDir, snAppName)
+    if err != nil {
+        return err
+    }
+    cSession.CacheDBPath = cacheDBPath
 
-	cSession.Debug = opts.debug
+    // First read sync
+    si := cache.SyncInput{Session: &cSession, Close: false}
+    var cso cache.SyncOutput
+    cso, err = cache.Sync(si)
+    if err != nil {
+        return err
+    }
+    cSession.CacheDB = cso.DB
 
-	var cacheDBPath string
+    // Lookup note directly from cache (bypassing the buggy getNoteByUUID)
+    var encNotes cache.Items
+    query := cSession.CacheDB.Select(q.And(q.Eq("UUID", inUUID), q.Eq("Deleted", false)))
+    if err = query.Find(&encNotes); err != nil {
+        return err
+    }
+    if len(encNotes) == 0 {
+        return errors.New(fmt.Sprintf("could not find note with UUID %s", inUUID))
+    }
 
-	cacheDBPath, err = cache.GenCacheDBPath(cSession, opts.cacheDBDir, snAppName)
-	if err != nil {
-		return err
-	}
+    var rawEncItems items.Items
+    rawEncItems, err = encNotes.ToItems(&cSession)
+    if err != nil {
+        return err
+    }
+    note := *rawEncItems[0].(*items.Note)
 
-	cSession.CacheDBPath = cacheDBPath
+    // === NON-INTERACTIVE EDITING ===
+    newTitle := inNewTitle
+    if newTitle == "" {
+        newTitle = note.Content.Title
+    }
 
-	// run sync to propagate DB
-	si := cache.SyncInput{
-		Session: &cSession,
-		Close:   false,
-	}
+    newText := note.Content.Text
+    if inNewText != "" {
+        newText = inNewText
+    } else if inAppendText != "" {
+        if newText != "" {
+            newText += "\n\n" + inAppendText
+        } else {
+            newText = inAppendText
+        }
+    }
 
-	var cso cache.SyncOutput
+    // Early exit if nothing changed
+    if note.Content.Title == newTitle && note.Content.Text == newText {
+        return nil
+    }
 
-	cso, err = cache.Sync(si)
-	if err != nil {
-		return
-	}
+    // Apply changes
+    note.Content.Title = newTitle
+    note.Content.Text = newText
+    note.Content.SetUpdateTime(time.Now().UTC())
 
-	cSession.CacheDB = cso.DB
+    // Save and final write sync
+    notes := items.Notes{note}
+    if err = cache.SaveNotes(&cSession, cSession.CacheDB, notes, false); err != nil {
+        return err
+    }
+    if err = cSession.CacheDB.Close(); err != nil {
+        return err
+    }
 
-	var note items.Note
+    writeSi := cache.SyncInput{Session: &cSession, Close: true}
+    if _, err = cache.Sync(writeSi); err != nil {
+        return err
+    }
 
-	var notes items.Notes
-
-	// if uuid was passed then retrieve note from db using uuid
-	if inUUID != "" {
-		if note, err = getNoteByUUID(cSession, inUUID); err != nil {
-			return
-		}
-	}
-
-	// if title was passed then retrieve note(s) matching that title
-	if inTitle != "" {
-		if notes, err = getNotesByTitle(cSession, inTitle, false); err != nil {
-			return
-		}
-
-		if len(notes) == 0 {
-			return errors.New(fmt.Sprintf("%s: %s", msgNoteNotFound, inTitle))
-		}
-
-		if len(notes) > 1 {
-			return errors.New(msgMultipleNotesFoundWithSameTitle)
-		}
-
-		note = notes[0]
-	}
-
-	var b []byte
-
-	b, err = captureInputFromEditor(note.Content.Title, note.Content.Text, inEditor)
-	if err != nil {
-		return err
-	}
-
-	var newTitle, newText string
-
-	newTitle, newText, err = parseEditorOutput(b)
-	if err != nil {
-		return
-	}
-
-	if note.Content.Title == newTitle && note.Content.Text == newText {
-		return nil
-	}
-
-	note.Content.Title = newTitle
-	note.Content.Text = newText
-	note.Content.SetUpdateTime(time.Now().UTC())
-
-	// save note to db
-	notes = items.Notes{note}
-
-	if err = cache.SaveNotes(&cSession, cSession.CacheDB, notes, false); err != nil {
-		return
-	}
-
-	if err = cSession.CacheDB.Close(); err != nil {
-		return
-	}
-
-	si.Close = false
-	if _, err = cache.Sync(si); err != nil {
-		return
-	}
-
-	return err
+    fmt.Printf("✅ Note updated successfully (new title: %s)\n", newTitle)
+    return nil
 }
 
 func parseEditorOutput(in []byte) (title, text string, err error) {

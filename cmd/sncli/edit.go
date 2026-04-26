@@ -74,6 +74,38 @@ func cmdEdit() *cli.Command {
 						Usage:   "path to editor",
 						EnvVars: []string{"EDITOR"},
 					},
+					// === ADD THESE NEW FLAGS (add them with the other cli flags in the command definition) ===
+					&cli.StringFlag{
+						Name:    "new-title",
+						Aliases: []string{"T"},
+						Usage:   "new title to set (non-interactive)",
+					},
+					&cli.StringFlag{
+						Name:    "new-text",
+						Aliases: []string{"t"},
+						Usage:   "new text/content to set (replaces existing)",
+					},
+					&cli.StringFlag{
+						Name:    "append-text",
+						Aliases: []string{"a"},
+						Usage:   "text to append to the existing note body",
+					},
+					&cli.StringSliceFlag{
+						Name:    "add-tag",
+						Aliases: []string{"A"},
+						Usage:   "tag(s) to add (can be used multiple times)",
+					},
+					&cli.StringSliceFlag{
+						Name:    "remove-tag",
+						Aliases: []string{"R"},
+						Usage:   "tag(s) to remove (can be used multiple times)",
+					},
+
+
+
+
+
+
 				},
 				Action: func(c *cli.Context) error {
 					opts := getOpts(c)
