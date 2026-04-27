@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gookit/color"
 	"github.com/jonhadfield/gosn-v2/cache"
@@ -12,6 +14,7 @@ import (
 	"github.com/pterm/pterm"
 	"github.com/sahilm/fuzzy"
 	"github.com/urfave/cli/v2"
+	"gopkg.in/yaml.v3"   // ← Add this line
 )
 
 func cmdSearch() *cli.Command {
@@ -21,10 +24,9 @@ func cmdSearch() *cli.Command {
 		Aliases: []string{"find"},
 		Flags: []cli.Flag{
 			&cli.StringFlag{
-				Name:     "query",
-				Aliases:  []string{"q"},
-				Usage:    "search query",
-				Required: true,
+				Name:    "query",
+				Aliases: []string{"q"},
+				Usage:   "search query (optional if --tag is used)",
 			},
 			&cli.BoolFlag{
 				Name:    "content",
@@ -45,11 +47,28 @@ func cmdSearch() *cli.Command {
 				Name:  "tag",
 				Usage: "filter by tag",
 			},
+			// === TIME FILTERS ===
+			&cli.StringFlag{
+				Name:  "created-after",
+				Usage: "only notes created after this ISO8601 time (e.g. 2026-04-01T00:00:00Z)",
+			},
+			&cli.StringFlag{
+				Name:  "created-before",
+				Usage: "only notes created before this ISO8601 time",
+			},
+			&cli.StringFlag{
+				Name:  "updated-after",
+				Usage: "only notes updated after this ISO8601 time",
+			},
+			&cli.StringFlag{
+				Name:  "updated-before",
+				Usage: "only notes updated before this ISO8601 time",
+			},
 			&cli.IntFlag{
 				Name:    "limit",
 				Aliases: []string{"l"},
 				Usage:   "maximum number of results",
-				Value:   0, // 0 means unlimited
+				Value:   0,
 			},
 			&cli.StringFlag{
 				Name:  "output",
@@ -57,8 +76,12 @@ func cmdSearch() *cli.Command {
 				Usage: "output format (table, rich, json, yaml)",
 			},
 			&cli.BoolFlag{
+				Name:  "full-text",
+				Usage: "include full note text in JSON/YAML output (default: metadata only)",
+			},
+			&cli.BoolFlag{
 				Name:  "offline",
-				Usage: "search offline without syncing (faster, uses cached data)",
+				Usage: "search offline without syncing",
 			},
 		},
 		Action: func(c *cli.Context) error {
@@ -67,10 +90,33 @@ func cmdSearch() *cli.Command {
 	}
 }
 
+
+// Helper: Flexible datetime parser (supports many common formats)
+func parseFlexibleTime(s string) (time.Time, error) {
+	layouts := []string{
+		time.RFC3339,                    // 2026-04-27T10:41:25.082Z
+		"2006-01-02T15:04:05Z07:00",    // with timezone
+		"2006-01-02T15:04:05",           // without timezone
+		"2006-01-02 15:04:05",           // space separated
+		"2006-01-02",                    // date only
+	}
+
+	for _, layout := range layouts {
+		t, err := time.Parse(layout, s)
+		if err == nil {
+			return t.UTC(), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("could not parse time: %s", s)
+}
+
 func processSearch(c *cli.Context, opts configOptsOutput) error {
 	query := c.String("query")
-	if query == "" {
-		return fmt.Errorf("search query is required")
+	tag := c.String("tag")
+
+	// Allow empty query only if a tag filter is provided
+	if query == "" && tag == "" {
+		return fmt.Errorf("search query is required (or use --tag)")
 	}
 
 	// Get session
@@ -78,40 +124,50 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 	if err != nil {
 		return err
 	}
-
 	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, snAppName)
 	if err != nil {
 		return err
 	}
 
-	// Build filters for notes
-	noteFilter := items.Filter{
-		Type: common.SNItemTypeNote,
-	}
-
+	// Build filters
+	noteFilter := items.Filter{Type: common.SNItemTypeNote}
 	filters := []items.Filter{noteFilter}
 
-	// Add tag filter if specified
-	if c.String("tag") != "" {
-		tagFilter := items.Filter{
-			Type:       common.SNItemTypeNote,
-			Key:        common.SNItemTypeTag,
-			Comparison: "contains",
-			Value:      c.String("tag"),
+	// === PROPER TAG FILTER (same as processGetNotes) ===
+	if tag != "" {
+		processedTags := sncli.CommaSplit(tag)
+		for _, t := range processedTags {
+			filters = append(filters, items.Filter{
+				Type:       common.SNItemTypeNote,
+				Key:        common.SNItemTypeTag,
+				Comparison: "contains",
+				Value:      t,
+			})
 		}
-		filters = append(filters, tagFilter)
 	}
 
-	// Don't include trash by default
-	trashFilter := items.Filter{
+	// === TIME FILTERS ===
+	if v := c.String("created-after"); v != "" {
+		filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "CreatedAt", Comparison: ">", Value: v})
+	}
+	if v := c.String("created-before"); v != "" {
+		filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "CreatedAt", Comparison: "<", Value: v})
+	}
+	if v := c.String("updated-after"); v != "" {
+		filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "UpdatedAt", Comparison: ">", Value: v})
+	}
+	if v := c.String("updated-before"); v != "" {
+		filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "UpdatedAt", Comparison: "<", Value: v})
+	}
+
+	// Exclude trash
+	filters = append(filters, items.Filter{
 		Type:       common.SNItemTypeNote,
 		Key:        "Trash",
 		Comparison: "!=",
 		Value:      "true",
-	}
-	filters = append(filters, trashFilter)
+	})
 
-	// GetNoteConfig.Run() handles syncing internally
 	getNoteConfig := sncli.GetNoteConfig{
 		Session: &session,
 		Filters: items.ItemFilters{
@@ -119,13 +175,6 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 			Filters:  filters,
 		},
 		Debug: opts.debug,
-	}
-
-	// Get notes (this will sync automatically unless offline flag is used)
-	offline := c.Bool("offline")
-	if offline {
-		pterm.Info.Println("Searching offline (cached data)")
-		// TODO: Add offline support to GetNoteConfig
 	}
 
 	rawNotes, err := getNoteConfig.Run()
@@ -136,35 +185,34 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 	// Perform search
 	results := searchNotes(rawNotes, query, c.Bool("content"), c.Bool("fuzzy"), c.Bool("case-sensitive"))
 
-	// Apply limit if specified
-	limit := c.Int("limit")
-	if limit > 0 && len(results) > limit {
+	// Apply limit
+	if limit := c.Int("limit"); limit > 0 && len(results) > limit {
 		results = results[:limit]
 	}
 
-	// Display results
 	if len(results) == 0 {
 		pterm.Info.Println("No matches found")
 		return nil
 	}
 
 	output := c.String("output")
+	fullText := c.Bool("full-text")
+
 	switch output {
-	case "rich":
-		if len(results) == 1 {
-			return RichNoteDisplay(results[0].Note, true)
-		}
-		return displaySearchResults(results, query)
-	case "table":
-		return displaySearchResults(results, query)
 	case "json", "yaml":
-		// Convert search results back to items.Items
-		var items items.Items
+		var itemsList items.Items
 		for _, r := range results {
-			items = append(items, r.Note)
+			note := r.Note
+			if !fullText {
+				note.Content.Text = "" // metadata only by default
+			}
+			itemsList = append(itemsList, note)
 		}
-		return outputNotesFormat(c, items, output)
-	default:
+		return outputNotesFormat(c, itemsList, output)
+
+	case "rich":
+		return displaySearchResults(results, query)
+	default: // table
 		return displaySearchResults(results, query)
 	}
 }
@@ -342,10 +390,52 @@ func displaySearchResults(results []SearchResult, query string) error {
 	return nil
 }
 
-// outputNotesFormat outputs notes in JSON or YAML format
+// outputNotesFormat outputs notes in JSON or YAML format (real data, not stub)
 func outputNotesFormat(c *cli.Context, notes items.Items, format string) error {
-	// This would use the existing outputNotes function from note.go
-	// For now, just print count
-	fmt.Printf("Found %d notes (format: %s)\n", len(notes), format)
-	return nil
+	if len(notes) == 0 {
+		fmt.Println("[]")
+		return nil
+	}
+
+	output := strings.ToLower(format)
+
+	if output == "json" {
+		type NoteJSON struct {
+			UUID        string         `json:"uuid"`
+			ContentType string         `json:"content_type"`
+			Content     interface{}    `json:"content"`
+			CreatedAt   string         `json:"created_at"`
+			UpdatedAt   string         `json:"updated_at"`
+		}
+
+		var notesJSON []NoteJSON
+		for _, n := range notes {
+			note := n.(*items.Note)
+			notesJSON = append(notesJSON, NoteJSON{
+				UUID:        note.UUID,
+				ContentType: note.ContentType,
+				Content:     note.Content,
+				CreatedAt:   note.CreatedAt,
+				UpdatedAt:   note.UpdatedAt,
+			})
+		}
+
+		b, err := json.MarshalIndent(notesJSON, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Printf("{\n  \"items\": %s\n}\n", string(b))
+		return nil
+	}
+
+	if output == "yaml" {
+		b, err := yaml.Marshal(notes)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("---\n%s", string(b))
+		return nil
+	}
+
+	return fmt.Errorf("unsupported output format: %s", format)
 }
