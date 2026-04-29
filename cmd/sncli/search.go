@@ -45,7 +45,7 @@ func cmdSearch() *cli.Command {
 			},
 			&cli.StringFlag{
 				Name:  "tag",
-				Usage: "filter by tag",
+				Usage: "filter by tag (case-insensitive). Example: --tag DailyJournal",
 			},
 			// === TIME FILTERS ===
 			&cli.StringFlag{
@@ -90,7 +90,6 @@ func cmdSearch() *cli.Command {
 	}
 }
 
-
 // Helper: Flexible datetime parser (supports many common formats)
 func parseFlexibleTime(s string) (time.Time, error) {
 	layouts := []string{
@@ -112,11 +111,10 @@ func parseFlexibleTime(s string) (time.Time, error) {
 
 func processSearch(c *cli.Context, opts configOptsOutput) error {
 	query := c.String("query")
-	tag := c.String("tag")
+	tag := strings.TrimSpace(c.String("tag"))
 
-	// Allow empty query only if a tag filter is provided
 	if query == "" && tag == "" {
-		return fmt.Errorf("search query is required (or use --tag)")
+		return fmt.Errorf("search query is required (or use --tag alone to list notes with that tag)")
 	}
 
 	// Get session
@@ -129,57 +127,64 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 		return err
 	}
 
-	// Build filters
-	noteFilter := items.Filter{Type: common.SNItemTypeNote}
-	filters := []items.Filter{noteFilter}
+	var rawNotes items.Items
 
-	// === PROPER TAG FILTER (same as processGetNotes) ===
 	if tag != "" {
-		processedTags := sncli.CommaSplit(tag)
-		for _, t := range processedTags {
-			filters = append(filters, items.Filter{
-				Type:       common.SNItemTypeNote,
-				Key:        common.SNItemTypeTag,
-				Comparison: "contains",
-				Value:      t,
-			})
+		// === RELIABLE TAG FILTER (reference-based, same as tag cloud/stats) ===
+		rawTags, allNotes, err := getItemsViaSync(&session, opts.debug)
+		if err != nil {
+			return fmt.Errorf("failed to load tags for filtering: %w", err)
 		}
-	}
 
-	// === TIME FILTERS ===
-	if v := c.String("created-after"); v != "" {
-		filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "CreatedAt", Comparison: ">", Value: v})
-	}
-	if v := c.String("created-before"); v != "" {
-		filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "CreatedAt", Comparison: "<", Value: v})
-	}
-	if v := c.String("updated-after"); v != "" {
-		filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "UpdatedAt", Comparison: ">", Value: v})
-	}
-	if v := c.String("updated-before"); v != "" {
-		filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "UpdatedAt", Comparison: "<", Value: v})
-	}
+		rawNotes, err = getNotesForTag(rawTags, allNotes, tag)
+		if err != nil {
+			return err
+		}
 
-	// Exclude trash
-	filters = append(filters, items.Filter{
-		Type:       common.SNItemTypeNote,
-		Key:        "Trash",
-		Comparison: "!=",
-		Value:      "true",
-	})
+		if len(rawNotes) == 0 {
+			pterm.Warning.Printf("No notes found with tag '%s'\n", tag)
+			return nil
+		}
+		pterm.Info.Printf("🔖 Filtered to tag '%s' (%d notes found)\n", tag, len(rawNotes))
+	} else {
+		// === Original fast path (no tag) ===
+		noteFilter := items.Filter{Type: common.SNItemTypeNote}
+		filters := []items.Filter{noteFilter}
 
-	getNoteConfig := sncli.GetNoteConfig{
-		Session: &session,
-		Filters: items.ItemFilters{
-			MatchAny: false,
-			Filters:  filters,
-		},
-		Debug: opts.debug,
-	}
+		// === TIME FILTERS ===
+		if v := c.String("created-after"); v != "" {
+			filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "CreatedAt", Comparison: ">", Value: v})
+		}
+		if v := c.String("created-before"); v != "" {
+			filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "CreatedAt", Comparison: "<", Value: v})
+		}
+		if v := c.String("updated-after"); v != "" {
+			filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "UpdatedAt", Comparison: ">", Value: v})
+		}
+		if v := c.String("updated-before"); v != "" {
+			filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "UpdatedAt", Comparison: "<", Value: v})
+		}
 
-	rawNotes, err := getNoteConfig.Run()
-	if err != nil {
-		return err
+		// Exclude trash
+		filters = append(filters, items.Filter{
+			Type:       common.SNItemTypeNote,
+			Key:        "Trash",
+			Comparison: "!=",
+			Value:      "true",
+		})
+
+		getNoteConfig := sncli.GetNoteConfig{
+			Session: &session,
+			Filters: items.ItemFilters{
+				MatchAny: false,
+				Filters:  filters,
+			},
+			Debug: opts.debug,
+		}
+		rawNotes, err = getNoteConfig.Run()
+		if err != nil {
+			return err
+		}
 	}
 
 	// Perform search
@@ -191,13 +196,16 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 	}
 
 	if len(results) == 0 {
-		pterm.Info.Println("No matches found")
+		if tag != "" && query != "" {
+			pterm.Info.Printf("No matches found for '%s' in tag '%s'\n", query, tag)
+		} else {
+			pterm.Info.Println("No matches found")
+		}
 		return nil
 	}
 
 	output := c.String("output")
 	fullText := c.Bool("full-text")
-
 	switch output {
 	case "json", "yaml":
 		var itemsList items.Items
@@ -209,10 +217,7 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 			itemsList = append(itemsList, note)
 		}
 		return outputNotesFormat(c, itemsList, output)
-
-	case "rich":
-		return displaySearchResults(results, query)
-	default: // table
+	default: // table or rich
 		return displaySearchResults(results, query)
 	}
 }
@@ -390,7 +395,7 @@ func displaySearchResults(results []SearchResult, query string) error {
 	return nil
 }
 
-// outputNotesFormat outputs notes in JSON or YAML format (real data, not stub)
+// outputNotesFormat outputs notes in JSON or YAML format (full content + references)
 func outputNotesFormat(c *cli.Context, notes items.Items, format string) error {
 	if len(notes) == 0 {
 		fmt.Println("[]")
@@ -401,11 +406,11 @@ func outputNotesFormat(c *cli.Context, notes items.Items, format string) error {
 
 	if output == "json" {
 		type NoteJSON struct {
-			UUID        string         `json:"uuid"`
-			ContentType string         `json:"content_type"`
-			Content     interface{}    `json:"content"`
-			CreatedAt   string         `json:"created_at"`
-			UpdatedAt   string         `json:"updated_at"`
+			UUID        string      `json:"uuid"`
+			ContentType string      `json:"content_type"`
+			Content     interface{} `json:"content"` // includes references array
+			CreatedAt   string      `json:"created_at"`
+			UpdatedAt   string      `json:"updated_at"`
 		}
 
 		var notesJSON []NoteJSON
@@ -414,7 +419,7 @@ func outputNotesFormat(c *cli.Context, notes items.Items, format string) error {
 			notesJSON = append(notesJSON, NoteJSON{
 				UUID:        note.UUID,
 				ContentType: note.ContentType,
-				Content:     note.Content,
+				Content:     note.Content, // ← full content including references
 				CreatedAt:   note.CreatedAt,
 				UpdatedAt:   note.UpdatedAt,
 			})
@@ -438,4 +443,49 @@ func outputNotesFormat(c *cli.Context, notes items.Items, format string) error {
 	}
 
 	return fmt.Errorf("unsupported output format: %s", format)
+}
+
+
+// getNotesForTag returns only the notes that belong to the specified tag (case-insensitive match).
+// If tagName is empty, it returns all notes unchanged.
+// This reuses the exact same Tag → Note reference logic you already have in ShowTagCloud/ShowTagStats.
+func getNotesForTag(rawTags, rawNotes items.Items, tagName string) (items.Items, error) {
+	if tagName == "" {
+		return rawNotes, nil // no filter applied
+	}
+
+	// Find the tag (case-insensitive)
+	var targetTag *items.Tag
+	for _, item := range rawTags {
+		if tag, ok := item.(*items.Tag); ok {
+			if strings.EqualFold(tag.Content.GetTitle(), tagName) {
+				targetTag = tag
+				break
+			}
+		}
+	}
+
+	if targetTag == nil {
+		return nil, fmt.Errorf("tag '%s' not found", tagName)
+	}
+
+	// Collect all Note UUIDs referenced by this tag
+	noteUUIDs := make(map[string]bool)
+	for _, ref := range targetTag.Content.References() {
+		if ref.ContentType == common.SNItemTypeNote {
+			noteUUIDs[ref.UUID] = true
+		}
+	}
+
+	// Filter the notes
+	var filtered items.Items
+	for _, item := range rawNotes {
+		if note, ok := item.(*items.Note); ok {
+			if noteUUIDs[note.UUID] {
+				filtered = append(filtered, note)
+			}
+		}
+	}
+
+	return filtered, nil
 }
