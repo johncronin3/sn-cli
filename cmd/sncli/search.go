@@ -14,7 +14,7 @@ import (
 	"github.com/pterm/pterm"
 	"github.com/sahilm/fuzzy"
 	"github.com/urfave/cli/v2"
-	"gopkg.in/yaml.v3"   // ← Add this line
+	"gopkg.in/yaml.v3"
 )
 
 func cmdSearch() *cli.Command {
@@ -35,9 +35,9 @@ func cmdSearch() *cli.Command {
 				Value:   true,
 			},
 			&cli.BoolFlag{
-				Name:    "fuzzy",
+				Name:  "fuzzy",
 				Aliases: []string{"f"},
-				Usage:   "enable fuzzy matching",
+				Usage: "enable fuzzy matching",
 			},
 			&cli.BoolFlag{
 				Name:  "case-sensitive",
@@ -90,16 +90,15 @@ func cmdSearch() *cli.Command {
 	}
 }
 
-// Helper: Flexible datetime parser (supports many common formats)
+// Helper: Flexible datetime parser
 func parseFlexibleTime(s string) (time.Time, error) {
 	layouts := []string{
-		time.RFC3339,                    // 2026-04-27T10:41:25.082Z
-		"2006-01-02T15:04:05Z07:00",    // with timezone
-		"2006-01-02T15:04:05",           // without timezone
-		"2006-01-02 15:04:05",           // space separated
-		"2006-01-02",                    // date only
+		time.RFC3339,
+		"2006-01-02T15:04:05Z07:00",
+		"2006-01-02T15:04:05",
+		"2006-01-02 15:04:05",
+		"2006-01-02",
 	}
-
 	for _, layout := range layouts {
 		t, err := time.Parse(layout, s)
 		if err == nil {
@@ -112,7 +111,6 @@ func parseFlexibleTime(s string) (time.Time, error) {
 func processSearch(c *cli.Context, opts configOptsOutput) error {
 	query := c.String("query")
 	tag := strings.TrimSpace(c.String("tag"))
-
 	if query == "" && tag == "" {
 		return fmt.Errorf("search query is required (or use --tag alone to list notes with that tag)")
 	}
@@ -130,21 +128,27 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 	var rawNotes items.Items
 
 	if tag != "" {
-		// === RELIABLE TAG FILTER (reference-based, same as tag cloud/stats) ===
+		// === RELIABLE TAG FILTER (reference-based) ===
 		rawTags, allNotes, err := getItemsViaSync(&session, opts.debug)
 		if err != nil {
 			return fmt.Errorf("failed to load tags for filtering: %w", err)
 		}
-
 		rawNotes, err = getNotesForTag(rawTags, allNotes, tag)
 		if err != nil {
 			return err
 		}
 
+		// Exclude trash by default
+		rawNotes = filterOutTrash(rawNotes)
+
 		if len(rawNotes) == 0 {
 			pterm.Warning.Printf("No notes found with tag '%s'\n", tag)
 			return nil
 		}
+
+		// Apply time filters
+		rawNotes = filterNotesByTime(rawNotes, c)
+
 		pterm.Info.Printf("🔖 Filtered to tag '%s' (%d notes found)\n", tag, len(rawNotes))
 	} else {
 		// === Original fast path (no tag) ===
@@ -165,7 +169,7 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 			filters = append(filters, items.Filter{Type: common.SNItemTypeNote, Key: "UpdatedAt", Comparison: "<", Value: v})
 		}
 
-		// Exclude trash
+		// Exclude trash by default
 		filters = append(filters, items.Filter{
 			Type:       common.SNItemTypeNote,
 			Key:        "Trash",
@@ -234,8 +238,6 @@ type SearchResult struct {
 // searchNotes performs the actual search
 func searchNotes(notes items.Items, query string, searchContent bool, fuzzyMatch bool, caseSensitive bool) []SearchResult {
 	var results []SearchResult
-
-	// Prepare query for comparison
 	searchQuery := query
 	if !caseSensitive {
 		searchQuery = strings.ToLower(query)
@@ -243,10 +245,8 @@ func searchNotes(notes items.Items, query string, searchContent bool, fuzzyMatch
 
 	for _, item := range notes {
 		note := item.(*items.Note)
-
 		title := note.Content.GetTitle()
 		text := note.Content.GetText()
-
 		if !caseSensitive {
 			title = strings.ToLower(title)
 			text = strings.ToLower(text)
@@ -256,13 +256,11 @@ func searchNotes(notes items.Items, query string, searchContent bool, fuzzyMatch
 		var score int
 
 		if fuzzyMatch {
-			// Fuzzy matching using fuzzy.Find
 			titleResults := fuzzy.Find(searchQuery, []string{title})
 			matchInTitle = len(titleResults) > 0
 			if matchInTitle {
-				score += 200 // Weight title matches higher
+				score += 200
 			}
-
 			if searchContent {
 				bodyResults := fuzzy.Find(searchQuery, []string{text})
 				matchInBody = len(bodyResults) > 0
@@ -271,12 +269,10 @@ func searchNotes(notes items.Items, query string, searchContent bool, fuzzyMatch
 				}
 			}
 		} else {
-			// Exact substring matching
 			matchInTitle = strings.Contains(title, searchQuery)
 			if matchInTitle {
-				score += 100 // Higher score for title matches
+				score += 100
 			}
-
 			if searchContent {
 				matchInBody = strings.Contains(text, searchQuery)
 				if matchInBody {
@@ -305,7 +301,6 @@ func searchNotes(notes items.Items, query string, searchContent bool, fuzzyMatch
 			}
 		}
 	}
-
 	return results
 }
 
@@ -317,40 +312,31 @@ func generateSearchPreview(text, query string, caseSensitive bool) string {
 		searchText = strings.ToLower(text)
 		searchQuery = strings.ToLower(query)
 	}
-
 	index := strings.Index(searchText, searchQuery)
 	if index == -1 {
-		// No match in body, show beginning
 		if len(text) > 100 {
 			return text[:100] + "..."
 		}
 		return text
 	}
 
-	// Show context around match
 	start := index - 50
 	if start < 0 {
 		start = 0
 	}
-
 	end := index + len(query) + 50
 	if end > len(text) {
 		end = len(text)
 	}
-
 	preview := text[start:end]
 
-	// Add ellipsis
 	if start > 0 {
 		preview = "..." + preview
 	}
 	if end < len(text) {
 		preview = preview + "..."
 	}
-
-	// Clean up newlines for preview
 	preview = strings.ReplaceAll(preview, "\n", " ")
-
 	return preview
 }
 
@@ -358,11 +344,9 @@ func generateSearchPreview(text, query string, caseSensitive bool) string {
 func displaySearchResults(results []SearchResult, query string) error {
 	pterm.DefaultSection.Printf("Search Results for \"%s\"", query)
 	pterm.Println()
-
 	tableData := [][]string{
 		{color.Cyan.Sprint("#"), color.Cyan.Sprint("Title"), color.Cyan.Sprint("Match"), color.Cyan.Sprint("Preview")},
 	}
-
 	for i, result := range results {
 		var matchType string
 		if result.MatchInTitle && result.MatchInBody {
@@ -372,10 +356,8 @@ func displaySearchResults(results []SearchResult, query string) error {
 		} else {
 			matchType = color.Cyan.Sprint("Body")
 		}
-
 		title := truncateTitle(result.Note.Content.GetTitle(), 35)
 		preview := truncateString(result.Preview, 50)
-
 		tableData = append(tableData, []string{
 			color.Gray.Sprint(fmt.Sprintf("%d", i+1)),
 			title,
@@ -383,15 +365,12 @@ func displaySearchResults(results []SearchResult, query string) error {
 			color.Gray.Sprint(preview),
 		})
 	}
-
 	pterm.DefaultTable.WithHasHeader(true).
 		WithHeaderStyle(pterm.NewStyle(pterm.FgLightCyan, pterm.Bold)).
 		WithData(tableData).
 		WithBoxed(true).
 		Render()
-
 	pterm.Info.Printf("Total: %d result(s)\n", len(results))
-
 	return nil
 }
 
@@ -401,38 +380,33 @@ func outputNotesFormat(c *cli.Context, notes items.Items, format string) error {
 		fmt.Println("[]")
 		return nil
 	}
-
 	output := strings.ToLower(format)
-
 	if output == "json" {
 		type NoteJSON struct {
 			UUID        string      `json:"uuid"`
 			ContentType string      `json:"content_type"`
-			Content     interface{} `json:"content"` // includes references array
+			Content     interface{} `json:"content"`
 			CreatedAt   string      `json:"created_at"`
 			UpdatedAt   string      `json:"updated_at"`
 		}
-
 		var notesJSON []NoteJSON
 		for _, n := range notes {
 			note := n.(*items.Note)
 			notesJSON = append(notesJSON, NoteJSON{
 				UUID:        note.UUID,
 				ContentType: note.ContentType,
-				Content:     note.Content, // ← full content including references
+				Content:     note.Content,
 				CreatedAt:   note.CreatedAt,
 				UpdatedAt:   note.UpdatedAt,
 			})
 		}
-
-		b, err := json.MarshalIndent(notesJSON, "", "  ")
+		b, err := json.MarshalIndent(notesJSON, "", " ")
 		if err != nil {
 			return err
 		}
-		fmt.Printf("{\n  \"items\": %s\n}\n", string(b))
+		fmt.Printf("{\n \"items\": %s\n}\n", string(b))
 		return nil
 	}
-
 	if output == "yaml" {
 		b, err := yaml.Marshal(notes)
 		if err != nil {
@@ -441,20 +415,15 @@ func outputNotesFormat(c *cli.Context, notes items.Items, format string) error {
 		fmt.Printf("---\n%s", string(b))
 		return nil
 	}
-
 	return fmt.Errorf("unsupported output format: %s", format)
 }
 
-
-// getNotesForTag returns only the notes that belong to the specified tag (case-insensitive match).
-// If tagName is empty, it returns all notes unchanged.
-// This reuses the exact same Tag → Note reference logic you already have in ShowTagCloud/ShowTagStats.
+// getNotesForTag returns only the notes that belong to the specified tag
 func getNotesForTag(rawTags, rawNotes items.Items, tagName string) (items.Items, error) {
 	if tagName == "" {
-		return rawNotes, nil // no filter applied
+		return rawNotes, nil
 	}
 
-	// Find the tag (case-insensitive)
 	var targetTag *items.Tag
 	for _, item := range rawTags {
 		if tag, ok := item.(*items.Tag); ok {
@@ -464,12 +433,10 @@ func getNotesForTag(rawTags, rawNotes items.Items, tagName string) (items.Items,
 			}
 		}
 	}
-
 	if targetTag == nil {
 		return nil, fmt.Errorf("tag '%s' not found", tagName)
 	}
 
-	// Collect all Note UUIDs referenced by this tag
 	noteUUIDs := make(map[string]bool)
 	for _, ref := range targetTag.Content.References() {
 		if ref.ContentType == common.SNItemTypeNote {
@@ -477,7 +444,6 @@ func getNotesForTag(rawTags, rawNotes items.Items, tagName string) (items.Items,
 		}
 	}
 
-	// Filter the notes
 	var filtered items.Items
 	for _, item := range rawNotes {
 		if note, ok := item.(*items.Note); ok {
@@ -486,6 +452,60 @@ func getNotesForTag(rawTags, rawNotes items.Items, tagName string) (items.Items,
 			}
 		}
 	}
-
 	return filtered, nil
+}
+
+// filterNotesByTime applies created/updated time filters
+func filterNotesByTime(notes items.Items, c *cli.Context) items.Items {
+	var filtered items.Items
+	for _, item := range notes {
+		note := item.(*items.Note)
+		keep := true
+
+		if v := c.String("created-after"); v != "" {
+			if t, err := parseFlexibleTime(v); err == nil {
+				if noteCreated, err2 := time.Parse(time.RFC3339, note.CreatedAt); err2 == nil && noteCreated.Before(t) {
+					keep = false
+				}
+			}
+		}
+		if keep && c.String("created-before") != "" {
+			if t, err := parseFlexibleTime(c.String("created-before")); err == nil {
+				if noteCreated, err2 := time.Parse(time.RFC3339, note.CreatedAt); err2 == nil && noteCreated.After(t) {
+					keep = false
+				}
+			}
+		}
+		if keep && c.String("updated-after") != "" {
+			if t, err := parseFlexibleTime(c.String("updated-after")); err == nil {
+				if noteUpdated, err2 := time.Parse(time.RFC3339, note.UpdatedAt); err2 == nil && noteUpdated.Before(t) {
+					keep = false
+				}
+			}
+		}
+		if keep && c.String("updated-before") != "" {
+			if t, err := parseFlexibleTime(c.String("updated-before")); err == nil {
+				if noteUpdated, err2 := time.Parse(time.RFC3339, note.UpdatedAt); err2 == nil && noteUpdated.After(t) {
+					keep = false
+				}
+			}
+		}
+		if keep {
+			filtered = append(filtered, note)
+		}
+	}
+	return filtered
+}
+
+// filterOutTrash removes deleted/trashed notes
+func filterOutTrash(notes items.Items) items.Items {
+	var filtered items.Items
+	for _, item := range notes {
+		if note, ok := item.(*items.Note); ok {
+			if note.Content.Trashed == nil || !*note.Content.Trashed {
+				filtered = append(filtered, note)
+			}
+		}
+	}
+	return filtered
 }

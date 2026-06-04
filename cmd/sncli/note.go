@@ -302,14 +302,15 @@ func processGetNotes(c *cli.Context, opts configOptsOutput) (err error) {
 		Filters:  []items.Filter{noteFilter},
 	}
 
+	// === DEFAULT: Exclude trash (unless user explicitly wants trash) ===
 	if !c.Bool("include-trash") {
-		includeTrashFilter := items.Filter{
-			Type:       common.SNItemTypeNote,
-			Key:        "Trash",
+		trashFilter := items.Filter{
+			Type: common.SNItemTypeNote,
+			Key: "Trash",
 			Comparison: "!=",
-			Value:      "true",
+			Value: "true",
 		}
-		getNotesIF.Filters = append(getNotesIF.Filters, includeTrashFilter)
+		getNotesIF.Filters = append(getNotesIF.Filters, trashFilter)
 	}
 
 	if uuid != "" {
