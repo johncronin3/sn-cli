@@ -17,6 +17,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+
+
 func cmdSearch() *cli.Command {
 	return &cli.Command{
 		Name:    "search",

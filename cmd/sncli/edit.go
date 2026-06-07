@@ -52,7 +52,7 @@ func cmdEdit() *cli.Command {
 				Name:  "note",
 				Usage: "edit a note",
 				BashComplete: func(c *cli.Context) {
-					addNoteOpts := []string{"--title", "--uuid", "--editor"}
+					addNoteOpts := []string{"--title", "--uuid", "--new-title", "--new-text", "--append-text", "--add-tag", "--remove-tag"}
 					if c.NArg() > 0 {
 						return
 					}
@@ -71,10 +71,9 @@ func cmdEdit() *cli.Command {
 					},
 					&cli.StringFlag{
 						Name:    "editor",
-						Usage:   "path to editor",
+						Usage:   "path to editor (interactive mode - not currently supported)",
 						EnvVars: []string{"EDITOR"},
 					},
-					// === ADD THESE NEW FLAGS (add them with the other cli flags in the command definition) ===
 					&cli.StringFlag{
 						Name:    "new-title",
 						Aliases: []string{"T"},
@@ -83,7 +82,7 @@ func cmdEdit() *cli.Command {
 					&cli.StringFlag{
 						Name:    "new-text",
 						Aliases: []string{"t"},
-						Usage:   "new text/content to set (replaces existing)",
+						Usage:   "new text/content to set (replaces existing content)",
 					},
 					&cli.StringFlag{
 						Name:    "append-text",
@@ -93,15 +92,13 @@ func cmdEdit() *cli.Command {
 					&cli.StringSliceFlag{
 						Name:    "add-tag",
 						Aliases: []string{"A"},
-						Usage:   "tag(s) to add (can be used multiple times)",
+						Usage:   "tag(s) to add (can be used multiple times) - planned",
 					},
 					&cli.StringSliceFlag{
 						Name:    "remove-tag",
 						Aliases: []string{"R"},
-						Usage:   "tag(s) to remove (can be used multiple times)",
+						Usage:   "tag(s) to remove (can be used multiple times) - planned",
 					},
-
-
 
 
 

@@ -74,21 +74,41 @@ export SN_PASSWORD="your-password"
 export SN_SERVER="https://api.standardnotes.com"  # Optional for self-hosted
 ```
 
-### Session Storage (Recommended)
-Store encrypted sessions in your system keychain:
+### Session Storage (Recommended for Fedora 44+ / GNOME issues)
+
+**Use encrypted file-based session** (avoids GNOME keyring "invalid session found in keyring" error):
 
 ```bash
-# Add session (supports 2FA)
+# Set persistent encryption key (add to ~/.bashrc; keep this *very* secure!)
+export SN_SESSION_KEY="your-super-secret-key-here"  
+
+# Add session (uses key from env or prompts)
 sn session --add
 
-# Add encrypted session
-sn session --add --session-key
-
-# Use session automatically
+# Use session (no keyring dependency)
 export SN_USE_SESSION=true
+sn --use-session search --tag WhosWho
 # or
-sn --use-session get notes
+SN_SESSION_KEY=... sn --use-session get notes
 ```
+
+**The `SN_SESSION_KEY` value** is *your chosen encryption password* (any strong secret string). It is **not** the session itself—it is used to AES-encrypt/decrypt the session JSON stored at `~/.config/sn-cli/session.json`. The library uses it for both `session --add` and subsequent `--use-session` commands.
+
+**Note on datetime/epoch issue**: `sn session --status` shows empty user + `1970-01-01` (Access/RefreshExpiration=0). This causes "invalid session or appName" in `GenCacheDBPath` / `Valid()`. The vendored `gosn-v2` library does not fully populate the session after `CliSignIn`. 
+
+**Note on "encryption key for updated session:" prompt**: **Fixed**. The library (`UpdateSession`) was patched (per your choice of option "1") to respect `SN_SESSION_KEY`. No more prompt.
+
+**Recommended workflow (Fedora 44+/GNOME 47+)**:
+```bash
+sn session --remove
+SN_SESSION_KEY="your-super-secret-key-here" sn session --add
+SN_SESSION_KEY="your-super-secret-key-here" sn --use-session search --tag WhosWho
+```
+
+Keyring fallback is unreliable on Fedora (GNOME SecretService changes). Use the env-var + encrypted file fallback (`~/.config/sn-cli/session.json` or `~/.sn-cli/`). See [TODO-ENHANCEMENTS.md](TODO-ENHANCEMENTS.md) for details.
+```
+
+(For full details, troubleshooting, and remaining work see [TODO-ENHANCEMENTS.md](TODO-ENHANCEMENTS.md).)
 
 ## 🆕 Recent Updates
 

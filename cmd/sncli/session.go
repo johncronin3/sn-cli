@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/jonhadfield/gosn-v2/session"
+	"github.com/spf13/viper"
 	"github.com/urfave/cli/v2"
 )
 
@@ -26,9 +27,9 @@ func cmdSession() *cli.Command {
 				Usage: "get session details",
 			},
 			&cli.StringFlag{
-				Name:     "session-key",
-				Usage:    "[optional] key to encrypt/decrypt session",
-				Required: false,
+				Name:    "session-key",
+				Usage:   "[optional] key to encrypt/decrypt session (or use SN_SESSION_KEY env var)",
+				EnvVars: []string{"SESSION_KEY"},
 			},
 		},
 		BashComplete: func(c *cli.Context) {
@@ -52,7 +53,9 @@ func processSession(c *cli.Context, opts configOptsOutput) (err error) {
 	sAdd := c.Bool("add")
 	sRemove := c.Bool("remove")
 	sStatus := c.Bool("status")
-	sessKey := c.String("session-key")
+	sessKey := opts.sessKey
+	email := opts.email
+	password := opts.password
 
 	if sStatus || sRemove {
 		if err = session.SessionExists(nil); err != nil {
@@ -70,6 +73,14 @@ func processSession(c *cli.Context, opts configOptsOutput) (err error) {
 	if sAdd {
 		var msg string
 
+		// support SN_EMAIL/SN_PASSWORD for non-interactive add (and sessKey for file encryption)
+		// pass email/password via viper so GetCredentials in gosn-v2 sees them (non-interactive)
+		if email != "" {
+			viper.Set("email", email)
+		}
+		if password != "" {
+			viper.Set("password", password)
+		}
 		msg, err = session.AddSession(nil, opts.server, sessKey, nil, opts.debug)
 		if err != nil {
 			return err

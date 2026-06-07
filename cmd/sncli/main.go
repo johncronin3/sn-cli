@@ -51,6 +51,8 @@ type configOptsOutput struct {
 	useStdOut  bool
 	useSession bool
 	sessKey    string
+	email      string
+	password   string
 	server     string
 	cacheDBDir string
 	debug      bool
@@ -68,6 +70,28 @@ func getOpts(c *cli.Context) (out configOptsOutput) {
 	}
 
 	out.sessKey = c.String("session-key")
+	if out.sessKey == "" {
+		out.sessKey = os.Getenv("SN_SESSION_KEY")
+	}
+	if out.sessKey == "" {
+		out.sessKey = os.Getenv("SESSION_KEY")
+	}
+
+	out.email = c.String("email")
+	if out.email == "" {
+		out.email = os.Getenv("SN_EMAIL")
+	}
+	if out.email == "" {
+		out.email = os.Getenv("EMAIL")
+	}
+
+	out.password = c.String("password")
+	if out.password == "" {
+		out.password = os.Getenv("SN_PASSWORD")
+	}
+	if out.password == "" {
+		out.password = os.Getenv("PASSWORD")
+	}
 
 	out.server = c.String("server")
 
@@ -90,6 +114,7 @@ func getOpts(c *cli.Context) (out configOptsOutput) {
 func appSetup() (app *cli.App) {
 	viper.SetEnvPrefix("sn")
 	viper.AutomaticEnv()
+	// Support SN_SESSION_KEY, SN_EMAIL, SN_PASSWORD for session management
 
 	if tag != "" && buildDate != "" {
 		versionOutput = fmt.Sprintf("[%s-%s] %s", tag, sha, buildDate)
@@ -123,7 +148,21 @@ func appSetup() (app *cli.App) {
 		&cli.BoolFlag{Name: "debug", Value: viper.GetBool("debug")},
 		&cli.StringFlag{Name: "server", Value: viper.GetString("server")},
 		&cli.BoolFlag{Name: "use-session", Value: viper.GetBool("use_session")},
-		&cli.StringFlag{Name: "session-key"},
+		&cli.StringFlag{
+			Name:    "session-key",
+			Usage:   "key to encrypt/decrypt session (or use SN_SESSION_KEY env var)",
+			EnvVars: []string{"SN_SESSION_KEY", "SESSION_KEY"},
+		},
+		&cli.StringFlag{
+			Name:    "email",
+			Usage:   "email for session (or use SN_EMAIL env var)",
+			EnvVars: []string{"SN_EMAIL", "EMAIL"},
+		},
+		&cli.StringFlag{
+			Name:    "password",
+			Usage:   "password for session (or use SN_PASSWORD env var)",
+			EnvVars: []string{"SN_PASSWORD", "PASSWORD"},
+		},
 		&cli.BoolFlag{Name: "no-stdout", Hidden: true},
 		&cli.StringFlag{Name: "cachedb-dir", Value: viper.GetString("cachedb_dir")},
 	}

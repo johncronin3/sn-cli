@@ -206,22 +206,38 @@ func processEditNote(c *cli.Context, opts configOptsOutput) (err error) {
     }
     cSession.CacheDB = cso.DB
 
-    // Lookup note directly from cache (bypassing the buggy getNoteByUUID)
-    var encNotes cache.Items
-    query := cSession.CacheDB.Select(q.And(q.Eq("UUID", inUUID), q.Eq("Deleted", false)))
-    if err = query.Find(&encNotes); err != nil {
-        return err
+    var note items.Note
+    if inUUID != "" {
+        // Lookup by UUID (exact match, most reliable)
+        var encNotes cache.Items
+        query := cSession.CacheDB.Select(q.And(q.Eq("UUID", inUUID), q.Eq("Deleted", false)))
+        if err = query.Find(&encNotes); err != nil {
+            return err
+        }
+        if len(encNotes) == 0 {
+            return errors.New(fmt.Sprintf("could not find note with UUID %s", inUUID))
+        }
+        var rawEncItems items.Items
+        rawEncItems, err = encNotes.ToItems(&cSession)
+        if err != nil {
+            return err
+        }
+        note = *rawEncItems[0].(*items.Note)
+    } else {
+        // Lookup by title (exact match using existing helper)
+        var notes items.Notes
+        notes, err = getNotesByTitle(cSession, inTitle, false)
+        if err != nil {
+            return err
+        }
+        if len(notes) == 0 {
+            return errors.New(fmt.Sprintf("could not find note with title '%s'", inTitle))
+        }
+        if len(notes) > 1 {
+            return errors.New(fmt.Sprintf("multiple notes found with title '%s' (use --uuid instead)", inTitle))
+        }
+        note = notes[0]
     }
-    if len(encNotes) == 0 {
-        return errors.New(fmt.Sprintf("could not find note with UUID %s", inUUID))
-    }
-
-    var rawEncItems items.Items
-    rawEncItems, err = encNotes.ToItems(&cSession)
-    if err != nil {
-        return err
-    }
-    note := *rawEncItems[0].(*items.Note)
 
     // === NON-INTERACTIVE EDITING ===
     newTitle := inNewTitle
@@ -242,6 +258,7 @@ func processEditNote(c *cli.Context, opts configOptsOutput) (err error) {
 
     // Early exit if nothing changed
     if note.Content.Title == newTitle && note.Content.Text == newText {
+        fmt.Printf("✅ No changes needed for note: %s\n", newTitle)
         return nil
     }
 
@@ -264,7 +281,7 @@ func processEditNote(c *cli.Context, opts configOptsOutput) (err error) {
         return err
     }
 
-    fmt.Printf("✅ Note updated successfully (new title: %s)\n", newTitle)
+    fmt.Printf("✅ Note updated successfully (title: %s)\n", newTitle)
     return nil
 }
 
