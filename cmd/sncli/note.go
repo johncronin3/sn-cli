@@ -171,118 +171,123 @@ func captureInputFromEditor(title, text, editor string) ([]byte, error) {
 }
 
 func processEditNote(c *cli.Context, opts configOptsOutput) (err error) {
-    inUUID := c.String("uuid")
-    inTitle := c.String("title")
-    inNewTitle := c.String("new-title")
-    inNewText := c.String("new-text")
-    inAppendText := c.String("append-text")
+	inUUID := c.String("uuid")
+	inTitle := c.String("title")
+	inNewTitle := c.String("new-title")
+	inNewText := c.String("new-text")
+	inAppendText := c.String("append-text")
+	addTags := c.StringSlice("add-tag")
+	removeTags := c.StringSlice("remove-tag")
 
-    if inTitle == "" && inUUID == "" {
-        _ = cli.ShowSubcommandHelp(c)
-        return errors.New("title or UUID is required")
-    }
+	if inTitle == "" && inUUID == "" {
+		_ = cli.ShowSubcommandHelp(c)
+		return errors.New("title or UUID is required")
+	}
+	if len(removeTags) > 0 {
+		return errors.New("--remove-tag is not implemented yet")
+	}
 
-    // === SESSION + SYNC ===
-    var cSession cache.Session
-    cSession, _, err = cache.GetSession(common.NewHTTPClient(), opts.useSession, opts.sessKey, opts.server, opts.debug)
-    if err != nil {
-        return err
-    }
-    cSession.Debug = opts.debug
+	cSession, err := cacheSession(opts)
+	if err != nil {
+		return err
+	}
 
-    var cacheDBPath string
-    cacheDBPath, err = cache.GenCacheDBPath(cSession, opts.cacheDBDir, snAppName)
-    if err != nil {
-        return err
-    }
-    cSession.CacheDBPath = cacheDBPath
+	si := cache.SyncInput{Session: &cSession, Close: false}
+	var cso cache.SyncOutput
+	cso, err = cache.Sync(si)
+	if err != nil {
+		return err
+	}
+	cSession.CacheDB = cso.DB
 
-    // First read sync
-    si := cache.SyncInput{Session: &cSession, Close: false}
-    var cso cache.SyncOutput
-    cso, err = cache.Sync(si)
-    if err != nil {
-        return err
-    }
-    cSession.CacheDB = cso.DB
+	var note items.Note
+	if inUUID != "" {
+		var encNotes cache.Items
+		query := cSession.CacheDB.Select(q.And(q.Eq("UUID", inUUID), q.Eq("Deleted", false)))
+		if err = query.Find(&encNotes); err != nil {
+			return err
+		}
+		if len(encNotes) == 0 {
+			return fmt.Errorf("could not find note with UUID %s", inUUID)
+		}
+		var rawEncItems items.Items
+		rawEncItems, err = encNotes.ToItems(&cSession)
+		if err != nil {
+			return err
+		}
+		note = *rawEncItems[0].(*items.Note)
+	} else {
+		var notes items.Notes
+		notes, err = getNotesByTitle(cSession, inTitle, false)
+		if err != nil {
+			return err
+		}
+		if len(notes) == 0 {
+			return fmt.Errorf("could not find note with title '%s'", inTitle)
+		}
+		if len(notes) > 1 {
+			return fmt.Errorf("multiple notes found with title '%s' (use --uuid instead)", inTitle)
+		}
+		note = notes[0]
+	}
 
-    var note items.Note
-    if inUUID != "" {
-        // Lookup by UUID (exact match, most reliable)
-        var encNotes cache.Items
-        query := cSession.CacheDB.Select(q.And(q.Eq("UUID", inUUID), q.Eq("Deleted", false)))
-        if err = query.Find(&encNotes); err != nil {
-            return err
-        }
-        if len(encNotes) == 0 {
-            return errors.New(fmt.Sprintf("could not find note with UUID %s", inUUID))
-        }
-        var rawEncItems items.Items
-        rawEncItems, err = encNotes.ToItems(&cSession)
-        if err != nil {
-            return err
-        }
-        note = *rawEncItems[0].(*items.Note)
-    } else {
-        // Lookup by title (exact match using existing helper)
-        var notes items.Notes
-        notes, err = getNotesByTitle(cSession, inTitle, false)
-        if err != nil {
-            return err
-        }
-        if len(notes) == 0 {
-            return errors.New(fmt.Sprintf("could not find note with title '%s'", inTitle))
-        }
-        if len(notes) > 1 {
-            return errors.New(fmt.Sprintf("multiple notes found with title '%s' (use --uuid instead)", inTitle))
-        }
-        note = notes[0]
-    }
+	newTitle := inNewTitle
+	if newTitle == "" {
+		newTitle = note.Content.Title
+	}
 
-    // === NON-INTERACTIVE EDITING ===
-    newTitle := inNewTitle
-    if newTitle == "" {
-        newTitle = note.Content.Title
-    }
+	newText := note.Content.Text
+	if inNewText != "" {
+		newText = inNewText
+	} else if inAppendText != "" {
+		if newText != "" {
+			newText += "\n\n" + inAppendText
+		} else {
+			newText = inAppendText
+		}
+	}
 
-    newText := note.Content.Text
-    if inNewText != "" {
-        newText = inNewText
-    } else if inAppendText != "" {
-        if newText != "" {
-            newText += "\n\n" + inAppendText
-        } else {
-            newText = inAppendText
-        }
-    }
+	contentChanged := note.Content.Title != newTitle || note.Content.Text != newText
+	if !contentChanged && len(addTags) == 0 {
+		fmt.Printf("✅ No changes needed for note: %s\n", newTitle)
+		_ = cSession.CacheDB.Close()
+		return nil
+	}
 
-    // Early exit if nothing changed
-    if note.Content.Title == newTitle && note.Content.Text == newText {
-        fmt.Printf("✅ No changes needed for note: %s\n", newTitle)
-        return nil
-    }
+	if contentChanged {
+		note.Content.Title = newTitle
+		note.Content.Text = newText
+		note.Content.SetUpdateTime(time.Now().UTC())
+		if err = cache.SaveNotes(&cSession, cSession.CacheDB, items.Notes{note}, false); err != nil {
+			return err
+		}
+	}
 
-    // Apply changes
-    note.Content.Title = newTitle
-    note.Content.Text = newText
-    note.Content.SetUpdateTime(time.Now().UTC())
+	if err = cSession.CacheDB.Close(); err != nil {
+		return err
+	}
 
-    // Save and final write sync
-    notes := items.Notes{note}
-    if err = cache.SaveNotes(&cSession, cSession.CacheDB, notes, false); err != nil {
-        return err
-    }
-    if err = cSession.CacheDB.Close(); err != nil {
-        return err
-    }
+	if contentChanged {
+		if _, err = cache.Sync(cache.SyncInput{Session: &cSession, Close: true}); err != nil {
+			return err
+		}
+	}
 
-    writeSi := cache.SyncInput{Session: &cSession, Close: true}
-    if _, err = cache.Sync(writeSi); err != nil {
-        return err
-    }
+	if len(addTags) > 0 {
+		tagCfg := sncli.TagItemsConfig{
+			Session:   &cSession,
+			FindUUIDs: []string{note.UUID},
+			NewTags:   addTags,
+			Debug:     opts.debug,
+		}
+		if err = tagCfg.Run(); err != nil {
+			return fmt.Errorf("failed to add tags %v: %w", addTags, err)
+		}
+		fmt.Printf("✅ Added tags: %s\n", strings.Join(addTags, ", "))
+	}
 
-    fmt.Printf("✅ Note updated successfully (title: %s)\n", newTitle)
-    return nil
+	fmt.Printf("✅ Note updated successfully (title: %s)\n", newTitle)
+	return nil
 }
 
 func parseEditorOutput(in []byte) (title, text string, err error) {
@@ -322,10 +327,10 @@ func processGetNotes(c *cli.Context, opts configOptsOutput) (err error) {
 	// === DEFAULT: Exclude trash (unless user explicitly wants trash) ===
 	if !c.Bool("include-trash") {
 		trashFilter := items.Filter{
-			Type: common.SNItemTypeNote,
-			Key: "Trash",
+			Type:       common.SNItemTypeNote,
+			Key:        "Trash",
 			Comparison: "!=",
-			Value: "true",
+			Value:      "true",
 		}
 		getNotesIF.Filters = append(getNotesIF.Filters, trashFilter)
 	}
@@ -390,7 +395,7 @@ func processGetNotes(c *cli.Context, opts configOptsOutput) (err error) {
 	}
 	var cacheDBPath string
 
-	cacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, snAppName)
+	cacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}
@@ -480,7 +485,7 @@ func processGetTrash(c *cli.Context, opts configOptsOutput) (err error) {
 
 	var cacheDBPath string
 
-	cacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, snAppName)
+	cacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}
@@ -668,7 +673,7 @@ func processAddNotes(c *cli.Context, opts configOptsOutput) (err error) {
 
 	processedTags := sncli.CommaSplit(c.String("tag"))
 
-	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, snAppName)
+	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}
@@ -711,7 +716,7 @@ func processDeleteNote(c *cli.Context, opts configOptsOutput) (err error) {
 
 	processedUUIDs := sncli.CommaSplit(uuid)
 
-	sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+	sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}
@@ -751,7 +756,7 @@ func processDeleteItems(c *cli.Context, opts configOptsOutput) (err error) {
 	processedUUIDs := sncli.CommaSplit(uuid)
 
 	var cacheDBPath string
-	cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+	cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}

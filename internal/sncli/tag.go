@@ -151,11 +151,12 @@ func tagNotes(i tagNotesInput) error {
 
 func (i *TagItemsConfig) Run() error {
 	return tagNotes(tagNotesInput{
-		matchTitle: i.FindTitle,
-		matchText:  i.FindText,
-		matchTags:  []string{i.FindTag},
-		newTags:    i.NewTags,
-		session:    i.Session,
+		matchTitle:     i.FindTitle,
+		matchText:      i.FindText,
+		matchTags:      []string{i.FindTag},
+		matchNoteUUIDs: i.FindUUIDs,
+		newTags:        i.NewTags,
+		session:        i.Session,
 	})
 }
 

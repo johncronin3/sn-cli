@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/gookit/color"
-	"github.com/jonhadfield/gosn-v2/cache"
 	"github.com/jonhadfield/gosn-v2/common"
 	"github.com/jonhadfield/gosn-v2/items"
 	sncli "github.com/jonhadfield/sn-cli/internal/sncli"
@@ -16,8 +15,6 @@ import (
 	"github.com/urfave/cli/v2"
 	"gopkg.in/yaml.v3"
 )
-
-
 
 func cmdSearch() *cli.Command {
 	return &cli.Command{
@@ -37,9 +34,9 @@ func cmdSearch() *cli.Command {
 				Value:   true,
 			},
 			&cli.BoolFlag{
-				Name:  "fuzzy",
+				Name:    "fuzzy",
 				Aliases: []string{"f"},
-				Usage: "enable fuzzy matching",
+				Usage:   "enable fuzzy matching",
 			},
 			&cli.BoolFlag{
 				Name:  "case-sensitive",
@@ -117,12 +114,7 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 		return fmt.Errorf("search query is required (or use --tag alone to list notes with that tag)")
 	}
 
-	// Get session
-	session, _, err := cache.GetSession(common.NewHTTPClient(), opts.useSession, opts.sessKey, opts.server, opts.debug)
-	if err != nil {
-		return err
-	}
-	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, snAppName)
+	session, err := cacheSession(opts)
 	if err != nil {
 		return err
 	}
@@ -130,7 +122,6 @@ func processSearch(c *cli.Context, opts configOptsOutput) error {
 	var rawNotes items.Items
 
 	if tag != "" {
-		// === RELIABLE TAG FILTER (reference-based) ===
 		rawTags, allNotes, err := getItemsViaSync(&session, opts.debug)
 		if err != nil {
 			return fmt.Errorf("failed to load tags for filtering: %w", err)

@@ -92,17 +92,13 @@ func cmdEdit() *cli.Command {
 					&cli.StringSliceFlag{
 						Name:    "add-tag",
 						Aliases: []string{"A"},
-						Usage:   "tag(s) to add (can be used multiple times) - planned",
+						Usage:   "tag(s) to add (can be used multiple times)",
 					},
 					&cli.StringSliceFlag{
 						Name:    "remove-tag",
 						Aliases: []string{"R"},
-						Usage:   "tag(s) to remove (can be used multiple times) - planned",
+						Usage:   "tag(s) to remove (not yet implemented)",
 					},
-
-
-
-
 				},
 				Action: func(c *cli.Context) error {
 					opts := getOpts(c)

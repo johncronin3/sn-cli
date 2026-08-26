@@ -153,6 +153,7 @@ type TagItemsConfig struct {
 	FindTitle  string
 	FindText   string
 	FindTag    string
+	FindUUIDs  []string
 	NewTags    []string
 	Replace    bool
 	IgnoreCase bool
