@@ -65,7 +65,7 @@ func getOpts(c *cli.Context) (out configOptsOutput) {
 		out.useStdOut = false
 	}
 
-	if c.Bool("use-session") || viper.GetBool("use_session") {
+	if c.Bool("use-session") || viper.GetBool("use_session") || os.Getenv("SN_USE_SESSION") == "true" || os.Getenv("USE_SESSION") == "true" {
 		out.useSession = true
 	}
 
@@ -147,7 +147,12 @@ func appSetup() (app *cli.App) {
 	app.Flags = []cli.Flag{
 		&cli.BoolFlag{Name: "debug", Value: viper.GetBool("debug")},
 		&cli.StringFlag{Name: "server", Value: viper.GetString("server")},
-		&cli.BoolFlag{Name: "use-session", Value: viper.GetBool("use_session")},
+		&cli.BoolFlag{
+			Name:    "use-session",
+			Usage:   "use saved session (file at ~/.config/sn-cli/session.json, then keyring)",
+			Value:   viper.GetBool("use_session"),
+			EnvVars: []string{"SN_USE_SESSION", "USE_SESSION"},
+		},
 		&cli.StringFlag{
 			Name:    "session-key",
 			Usage:   "key to encrypt/decrypt session (or use SN_SESSION_KEY env var)",
