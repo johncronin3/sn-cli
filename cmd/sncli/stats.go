@@ -31,7 +31,7 @@ func cmdStats() *cli.Command {
 				return err
 			}
 
-			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 			if err != nil {
 				return err
 			}

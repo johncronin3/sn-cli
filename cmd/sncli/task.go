@@ -69,7 +69,7 @@ func cmdTaskList() *cli.Command {
 				return err
 			}
 
-			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 			if err != nil {
 				return err
 			}
@@ -118,7 +118,7 @@ func cmdTaskAddTask() *cli.Command {
 				return err
 			}
 
-			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 			if err != nil {
 				return err
 			}
@@ -188,7 +188,7 @@ func cmdTaskShow() *cli.Command {
 				return err
 			}
 
-			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 			if err != nil {
 				return err
 			}
@@ -235,7 +235,7 @@ func cmdTaskDelete() *cli.Command {
 				return err
 			}
 
-			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 			if err != nil {
 				return err
 			}
@@ -306,7 +306,7 @@ func cmdTaskComplete() *cli.Command {
 				return err
 			}
 
-			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 			if err != nil {
 				return err
 			}
@@ -363,7 +363,7 @@ func cmdTaskReopen() *cli.Command {
 				return err
 			}
 
-			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+			sess.CacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 			if err != nil {
 				return err
 			}

@@ -291,7 +291,7 @@ func useTemplate(c *cli.Context, opts configOptsOutput) error {
 		return err
 	}
 
-	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, snAppName)
+	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/jonhadfield/gosn-v2/common"
 	"github.com/jonhadfield/gosn-v2/items"
 	"github.com/jonhadfield/gosn-v2/session"
+	sncli "github.com/jonhadfield/sn-cli/internal/sncli"
 	"github.com/pterm/pterm"
 )
 
@@ -268,7 +269,7 @@ func ShowTagCloud(opts configOptsOutput) error {
 		return err
 	}
 
-	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, snAppName)
+	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}
@@ -559,7 +560,7 @@ func ShowTagStats(opts configOptsOutput) error {
 		return err
 	}
 
-	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, snAppName)
+	session.CacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}

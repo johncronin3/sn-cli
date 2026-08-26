@@ -81,7 +81,7 @@ func processMigrateObsidian(c *cli.Context, opts configOptsOutput) error {
 	}
 
 	var cacheDBPath string
-	cacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, snAppName)
+	cacheDBPath, err = cache.GenCacheDBPath(session, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}

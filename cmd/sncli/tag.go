@@ -125,7 +125,7 @@ func processEditTag(c *cli.Context, opts configOptsOutput) (err error) {
 
 	var cacheDBPath string
 
-	cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+	cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}
@@ -269,7 +269,7 @@ func processGetTags(c *cli.Context, opts configOptsOutput) (err error) {
 
 	var cacheDBPath string
 
-	cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+	cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}
@@ -509,7 +509,7 @@ func processDeleteTags(c *cli.Context, opts configOptsOutput) (err error) {
 
 	var cacheDBPath string
 
-	cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+	cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 	if err != nil {
 		return err
 	}

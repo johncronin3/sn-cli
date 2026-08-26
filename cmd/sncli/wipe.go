@@ -42,7 +42,7 @@ func cmdWipe() *cli.Command {
 
 			var cacheDBPath string
 
-			cacheDBPath, err = cache.GenCacheDBPath(cacheSession, opts.cacheDBDir, snAppName)
+			cacheDBPath, err = cache.GenCacheDBPath(cacheSession, opts.cacheDBDir, sncli.SNAppName)
 			if err != nil {
 				return err
 			}

@@ -79,7 +79,7 @@ func cmdGet() *cli.Command {
 						return err
 					}
 					var cacheDBPath string
-					cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, snAppName)
+					cacheDBPath, err = cache.GenCacheDBPath(sess, opts.cacheDBDir, sncli.SNAppName)
 					if err != nil {
 						return err
 					}
