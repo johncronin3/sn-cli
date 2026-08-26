@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 2026-08-26
+
+### Added
+- File-backed sessions at `~/.config/sn-cli/session.json` for `--use-session` / `SN_USE_SESSION=true` (keyring is optional).
+- `sn edit note --add-tag` now creates tags and attaches Tag→Note references.
+
+### Fixed
+- Search and edit no longer short-circuit on a dummy "minimal" session. They load a real session and sync.
+- Placeholder / MFA-fallback tokens are rejected instead of being treated as valid.
+- `sn session --add` / `--status` / `--remove` operate on the session file and do not require a working keyring.
+
+### Changed
+- Cache paths use `sncli.SNAppName` consistently.
+
 ## [0.4.1] - 2026-01-30
 
 ### Fixed

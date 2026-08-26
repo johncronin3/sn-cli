@@ -74,41 +74,31 @@ export SN_PASSWORD="your-password"
 export SN_SERVER="https://api.standardnotes.com"  # Optional for self-hosted
 ```
 
-### Session Storage (Recommended for Fedora 44+ / GNOME issues)
+### Session Storage (Recommended for Fedora / GNOME keyring issues)
 
-**Use encrypted file-based session** (avoids GNOME keyring "invalid session found in keyring" error):
+`sn session --add` signs in and writes a real session to `~/.config/sn-cli/session.json` (mode `0600`). Search and edit load that file when `--use-session` or `SN_USE_SESSION=true` is set, so they do not depend on the system keyring.
 
 ```bash
-# Set persistent encryption key (add to ~/.bashrc; keep this *very* secure!)
-export SN_SESSION_KEY="your-super-secret-key-here"  
+export SN_EMAIL="your-email@example.com"
+export SN_PASSWORD="your-password"          # quote it if it contains shell metacharacters
+# optional: encrypt the session file
+export SN_SESSION_KEY="your-super-secret-key-here"
 
-# Add session (uses key from env or prompts)
 sn session --add
+sn session --status
 
-# Use session (no keyring dependency)
 export SN_USE_SESSION=true
-sn --use-session search --tag WhosWho
-# or
-SN_SESSION_KEY=... sn --use-session get notes
+sn search --tag work
+sn edit note --title "Report" --append-text "Follow up" --add-tag urgent
 ```
 
-**The `SN_SESSION_KEY` value** is *your chosen encryption password* (any strong secret string). It is **not** the session itself—it is used to AES-encrypt/decrypt the session JSON stored at `~/.config/sn-cli/session.json`. The library uses it for both `session --add` and subsequent `--use-session` commands.
+`SN_SESSION_KEY` is only an encryption password for the session file. It is not the Standard Notes session.
 
-**Note on datetime/epoch issue**: `sn session --status` shows empty user + `1970-01-01` (Access/RefreshExpiration=0). This causes "invalid session or appName" in `GenCacheDBPath` / `Valid()`. The vendored `gosn-v2` library does not fully populate the session after `CliSignIn`. 
+Placeholder or MFA-fallback tokens cannot sync. If `sn session --status` reports `usable: no`, sign in again with `sn session --add`. If sign-in fails because the API requests MFA, complete login in the Standard Notes web app and retry; dummy tokens are not saved.
 
-**Note on "encryption key for updated session:" prompt**: **Fixed**. The library (`UpdateSession`) was patched (per your choice of option "1") to respect `SN_SESSION_KEY`. No more prompt.
+`sn session --remove` deletes the session file and attempts to clear the keyring.
 
-**Recommended workflow (Fedora 44+/GNOME 47+)**:
-```bash
-sn session --remove
-SN_SESSION_KEY="your-super-secret-key-here" sn session --add
-SN_SESSION_KEY="your-super-secret-key-here" sn --use-session search --tag WhosWho
-```
-
-Keyring fallback is unreliable on Fedora (GNOME SecretService changes). Use the env-var + encrypted file fallback (`~/.config/sn-cli/session.json` or `~/.sn-cli/`). See [TODO-ENHANCEMENTS.md](TODO-ENHANCEMENTS.md) for details.
-```
-
-(For full details, troubleshooting, and remaining work see [TODO-ENHANCEMENTS.md](TODO-ENHANCEMENTS.md).)
+(For remaining work see [TODO-ENHANCEMENTS.md](TODO-ENHANCEMENTS.md).)
 
 ## 🆕 Recent Updates
 
@@ -131,6 +121,9 @@ Keyring fallback is unreliable on Fedora (GNOME SecretService changes). Use the 
 ```bash
 # Create a note with tags
 sn add note --title "Meeting Notes" --text "Important discussion points" --tag work,meetings
+
+# Edit note and add tags
+sn edit note --title "Report" --new-text "Updated..." --add-tag finance --add-tag urgent
 
 # Find notes by tag
 sn get notes --tag work
